@@ -4,7 +4,7 @@ import { ler } from "./config.js";
 const CHAVE = "token-auto/original";
 const ANEL = "token-auto/anel";
 const MOLDURA = 256;
-const RETRATO = 210;
+const RETRATO = 224;
 
 async function criarTokens(itens) {
   if (!itens.length) return;
@@ -13,7 +13,7 @@ async function criarTokens(itens) {
     await OBR.notification.show("Token Automático: preencha o Cloud name no painel da extensão.", "WARNING");
     return;
   }
-  const moldura = btoa(new URL("./moldura.png", import.meta.url).href).replace(/\+/g, "-").replace(/\//g, "_");
+  const moldura = btoa(new URL("./moldura2.png", import.meta.url).href).replace(/\+/g, "-").replace(/\//g, "_");
   const foco = { top: "north", center: "center", attention: "auto" }[c.corte];
   await OBR.scene.items.updateItems(itens.map((i) => i.id), (drafts) => {
     for (const d of drafts) {
