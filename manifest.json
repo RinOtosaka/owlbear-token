@@ -1,15 +1,8 @@
 {
   "name": "Token Automático",
-  "version": "1.2.0",
+  "version": "1.4.0",
   "manifest_version": 1,
   "description": "Transforma imagens em tokens circulares (D&D 5e 2014)",
-  "action": {
-    "title": "Token Automático",
-    "icon": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyNCIgaGVpZ2h0PSIyNCIgdmlld0JveD0iMCAwIDI0IDI0Ij4KICA8cGF0aCBmaWxsPSIjYmI5OWZmIiBmaWxsLXJ1bGU9ImV2ZW5vZGQiIGQ9Ik0xMiAxYTExIDExIDAgMSAwIDAgMjJhMTEgMTEgMCAxIDAgMC0yMnptMCAzYTggOCAwIDEgMSAwIDE2YTggOCAwIDEgMSAwLTE2eiIvPgogIDxjaXJjbGUgY3g9IjEyIiBjeT0iMTAiIHI9IjMiIGZpbGw9IiNiYjk5ZmYiLz4KICA8cGF0aCBmaWxsPSIjYmI5OWZmIiBkPSJNNyAxNy41YzEtNSA5LTUgMTAgMGMtMyAyLjUwMC03IDIuNTAwLTEwIDB6Ii8+Cjwvc3ZnPg==",
-    "popover": "/owlbear-token/index.html",
-    "width": 300,
-    "height": 300
-  },
   "background_url": "/owlbear-token/background.html",
-  "icon": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyNCIgaGVpZ2h0PSIyNCIgdmlld0JveD0iMCAwIDI0IDI0Ij4KICA8cGF0aCBmaWxsPSIjYmI5OWZmIiBmaWxsLXJ1bGU9ImV2ZW5vZGQiIGQ9Ik0xMiAxYTExIDExIDAgMSAwIDAgMjJhMTEgMTEgMCAxIDAgMC0yMnptMCAzYTggOCAwIDEgMSAwIDE2YTggOCAwIDEgMSAwLTE2eiIvPgogIDxjaXJjbGUgY3g9IjEyIiBjeT0iMTAiIHI9IjMiIGZpbGw9IiNiYjk5ZmYiLz4KICA8cGF0aCBmaWxsPSIjYmI5OWZmIiBkPSJNNyAxNy41YzEtNSA5LTUgMTAgMGMtMyAyLjUwMC03IDIuNTAwLTEwIDB6Ii8+Cjwvc3ZnPg=="
+  "action": { "title": "Token Automático", "icon": "/owlbear-token/token.svg", "popover": "/owlbear-token/index.html", "width": 300, "height": 300 }
 }
