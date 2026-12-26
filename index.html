@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+:root{color-scheme:dark}
+body{margin:0;padding:16px;font:14px system-ui,sans-serif;color:#eee;background:#222431}
+label{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;gap:8px}
+select,input[type=range]{width:150px}
+p{font-size:12px;color:#aaa;margin:0}
+</style></head><body>
+<label>Criar token automaticamente <input type="checkbox" id="auto"></label>
+<label>Tamanho (5e) <select id="tamanho">
+  <option value="0.5">Miúdo</option><option value="1">Pequeno / Médio</option>
+  <option value="2">Grande</option><option value="3">Enorme</option><option value="4">Imenso</option>
+</select></label>
+<label>Enquadrar <select id="corte">
+  <option value="top">Topo (retratos)</option><option value="center">Centro</option><option value="attention">Automático</option>
+</select></label>
+<p>Vale para imagens novas na camada Character. Nas que já estão na cena, clique com o botão direito.</p>
+<script type="module">
+import { ler, salvar } from "./config.js";
+const c = ler();
+for (const k of ["auto", "tamanho", "corte"]) {
+  const el = document.getElementById(k);
+  const prop = el.type === "checkbox" ? "checked" : "value";
+  el[prop] = c[k];
+  el.addEventListener("change", () => {
+    c[k] = prop === "checked" ? el.checked : k === "tamanho" ? Number(el.value) : el.value;
+    salvar(c);
+  });
+}
+</script></body></html>

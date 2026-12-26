@@ -1,0 +1,8 @@
+{
+  "name": "Token Automático",
+  "version": "1.1.0",
+  "manifest_version": 1,
+  "description": "Transforma imagens em tokens circulares (D&D 5e 2014)",
+  "action": { "title": "Token Automático", "icon": "/owlbear-token/icon.svg", "popover": "/owlbear-token/index.html", "width": 300, "height": 300 },
+  "background_url": "/owlbear-token/background.html"
+}
