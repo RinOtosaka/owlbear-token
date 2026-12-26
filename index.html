@@ -7,6 +7,7 @@ label{display:flex;justify-content:space-between;align-items:center;margin-botto
 select,input[type=range]{width:150px}
 p{font-size:12px;color:#aaa;margin:0}
 </style></head><body>
+<label>Cloud name (Cloudinary) <input type="text" id="nuvem" size="14"></label>
 <label>Criar token automaticamente <input type="checkbox" id="auto"></label>
 <label>Tamanho (5e) <select id="tamanho">
   <option value="0.5">Miúdo</option><option value="1">Pequeno / Médio</option>
@@ -19,7 +20,7 @@ p{font-size:12px;color:#aaa;margin:0}
 <script type="module">
 import { ler, salvar } from "./config.js";
 const c = ler();
-for (const k of ["auto", "tamanho", "corte"]) {
+for (const k of ["nuvem", "auto", "tamanho", "corte"]) {
   const el = document.getElementById(k);
   const prop = el.type === "checkbox" ? "checked" : "value";
   el[prop] = c[k];
