@@ -4,7 +4,7 @@
 :root{color-scheme:dark}
 body{margin:0;padding:16px;font:14px system-ui,sans-serif;color:#eee;background:#222431;text-align:center}
 #visor{position:relative;width:256px;height:256px;margin:0 auto 12px;cursor:grab;touch-action:none;user-select:none}
-#furo{position:absolute;left:16px;top:16px;width:224px;height:224px;border-radius:50%;overflow:hidden}
+#furo{position:absolute;left:0;top:0;width:256px;height:256px;border-radius:50%;overflow:hidden}
 #foto{position:absolute;max-width:none;pointer-events:none}
 #anel{position:absolute;inset:0;width:256px;pointer-events:none}
 input{width:256px}
@@ -14,7 +14,7 @@ p{font-size:12px;color:#aaa;margin:0 0 12px}
 </style></head><body>
 <p>Arraste a imagem para posicionar.</p>
 <div id="visor"><div id="furo"><img id="foto" alt=""></div><img id="anel" src="./moldura2.png" alt=""></div>
-<label>Zoom<br><input type="range" id="zoom" min="1" max="6" step="0.05" value="1"></label>
+<label>Zoom<br><input type="range" id="zoom" min="0.5" max="6" step="0.01" value="1"></label>
 <div><button id="cancelar">Cancelar</button><button id="ok" disabled>Aplicar</button></div>
 <script type="module">
 import OBR from "https://cdn.jsdelivr.net/npm/@owlbear-rodeo/sdk@3.1.0/+esm";
@@ -28,8 +28,8 @@ let L, A, cx, cy; // tamanho natural e centro escolhido, em pixels da imagem
 const lado = () => Math.min(L, A) / $("zoom").value;
 function desenhar() {
   const s = lado(), k = RETRATO / s;
-  cx = Math.min(Math.max(cx, s / 2), L - s / 2);
-  cy = Math.min(Math.max(cy, s / 2), A - s / 2);
+  cx = Math.min(Math.max(cx, 0), L);
+  cy = Math.min(Math.max(cy, 0), A);
   Object.assign($("foto").style, { width: L * k + "px", left: -(cx - s / 2) * k + "px", top: -(cy - s / 2) * k + "px" });
 }
 
@@ -64,7 +64,7 @@ OBR.onReady(async () => {
 
   $("ok").onclick = async () => {
     const s = lado();
-    const foco = { x: (cx - s / 2) / L, y: (cy - s / 2) / A, w: s / L, h: s / A };
+    const foco = { x: (cx - s / 2) / L, y: (cy - s / 2) / A, w: s / L, h: s / A, L, A };
     try {
       await OBR.scene.items.updateItems([id], (ds) => ds.forEach((d) => aplicar(d, foco)));
       await fechar();
