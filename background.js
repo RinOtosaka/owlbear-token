@@ -32,11 +32,31 @@ async function criarTokens(itens) {
       { dpi: MOLDURA / c.tamanho, offset: CENTRO }
     )
       .position(i.position).rotation(i.rotation)
-      .attachedTo(i.id).layer("ATTACHMENT").locked(true).disableHit(true)
+      .attachedTo(i.id).layer("CHARACTER").locked(true).disableHit(true)
+      .zIndex(i.zIndex + 0.5).disableAutoZIndex(true)
       .visible(i.visible)
       .metadata({ [ANEL]: true })
       .build()
   ));
+}
+
+// mantém cada moldura logo acima da sua imagem, na mesma camada
+async function alinhar(itens, todos) {
+  const porId = new Map(itens.map((i) => [i.id, i]));
+  const soltas = itens.filter((a) => {
+    const dono = porId.get(a.attachedTo);
+    return a.metadata[ANEL] && dono && (todos || dono.lastModifiedUserId === OBR.player.id) &&
+      (a.layer !== dono.layer || a.zIndex !== dono.zIndex + 0.5);
+  });
+  if (!soltas.length) return;
+  await OBR.scene.items.updateItems(soltas.map((a) => a.id), (drafts) => {
+    for (const d of drafts) {
+      const dono = porId.get(d.attachedTo);
+      d.layer = dono.layer;
+      d.zIndex = dono.zIndex + 0.5;
+      d.disableAutoZIndex = true;
+    }
+  });
 }
 
 async function desfazer(itens) {
@@ -52,7 +72,7 @@ async function desfazer(itens) {
 }
 
 OBR.onReady(() => {
-  const icone = "/owlbear-token/icon.svg";
+  const icone = new URL("./icon.svg", import.meta.url).href;
   const imagem = { key: "type", value: "IMAGE" };
   OBR.contextMenu.create({
     id: "token-auto/criar",
@@ -70,10 +90,13 @@ OBR.onReady(() => {
     parar?.();
     parar = undefined;
     if (!pronta) return;
-    const vistos = new Set((await OBR.scene.items.getItems()).map((i) => i.id));
+    const atuais = await OBR.scene.items.getItems();
+    const vistos = new Set(atuais.map((i) => i.id));
+    await alinhar(atuais, true);
     parar = OBR.scene.items.onChange(async (itens) => {
       const novos = itens.filter((i) => !vistos.has(i.id));
       novos.forEach((i) => vistos.add(i.id));
+      await alinhar(itens, false);
       if (!ler().auto) return;
       // só quem inseriu processa, para não duplicar entre jogadores
       await criarTokens(novos.filter((i) =>
