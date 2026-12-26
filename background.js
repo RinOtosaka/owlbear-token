@@ -4,7 +4,7 @@ import { ler } from "./config.js";
 const CHAVE = "token-auto/original";
 const ANEL = "token-auto/anel";
 const MOLDURA = 256;
-const RETRATO = 220;
+const RETRATO = 210;
 
 async function criarTokens(itens) {
   if (!itens.length) return;
