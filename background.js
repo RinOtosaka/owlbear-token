@@ -70,6 +70,21 @@ async function criarTokens(itens) {
   }
 }
 
+// tira o token (com o que está preso nele) e põe de volta, para o Owlbear carregar o GIF do zero
+async function reproduzir(itens) {
+  let todos = [], tirou = false;
+  try {
+    todos = await OBR.scene.items.getItemAttachments(itens.map((i) => i.id));
+    await OBR.scene.items.deleteItems(todos.map((i) => i.id));
+    tirou = true;
+    await new Promise((r) => setTimeout(r, 200));
+    await OBR.scene.items.addItems(todos);
+  } catch (erro) {
+    console.error(erro);
+    await OBR.notification.show(tirou ? "O token não voltou. Desfaça com Ctrl+Z." : "Sem permissão para alterar este token.", "ERROR");
+  }
+}
+
 async function desfazer(itens) {
   const ids = itens.map((i) => i.id);
   const aneis = await OBR.scene.items.getItems((i) => i.metadata[ANEL] && ids.includes(i.attachedTo));
@@ -94,6 +109,12 @@ OBR.onReady(() => {
     id: "token-auto/desfazer",
     icons: [{ icon: icone, label: "Voltar à imagem original", filter: { every: [imagem, { key: ["metadata", CHAVE], value: undefined, operator: "!=" }] } }],
     onClick: (ctx) => desfazer(ctx.items),
+  });
+
+  OBR.contextMenu.create({
+    id: "token-auto/reproduzir",
+    icons: [{ icon: icone, label: "Reproduzir GIF", filter: { every: [imagem, { key: ["image", "mime"], value: "image/gif" }] } }],
+    onClick: (ctx) => reproduzir(ctx.items),
   });
 
   OBR.contextMenu.create({
