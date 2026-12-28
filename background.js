@@ -4,18 +4,6 @@ import { aplicar, CHAVE } from "./token.js";
 
 const ANEL = "token-auto/anel";
 
-// confere no próprio arquivo se é GIF: o tipo informado pelo item nem sempre está certo
-async function quaisSaoGif(urls) {
-  const gifs = new Set();
-  await Promise.all(urls.map(async (url) => {
-    try {
-      const inicio = (await (await fetch(url)).blob()).slice(0, 3);
-      if ((await inicio.text()) === "GIF") gifs.add(url);
-    } catch {} // sem acesso ao arquivo: vale o tipo informado
-  }));
-  return gifs;
-}
-
 // o que cada token era antes da última mudança, para perceber o "substituir imagem"
 const tokens = new Map();
 function lembrar(i) {
@@ -42,10 +30,7 @@ async function refazer(trocados) {
   if (!trocados.length) return;
   const antes = new Map(trocados.map((t) => [t.id, t.antes]));
   try {
-    const novas = (await OBR.scene.items.getItems([...antes.keys()])).map((i) => i.image.url);
-    const gifs = await quaisSaoGif(novas);
     await OBR.scene.items.updateItems([...antes.keys()], (ds) => ds.forEach((d) => {
-      if (gifs.has(d.image.url)) d.image.mime = "image/gif";
       delete d.metadata[CHAVE]; // a imagem nova passa a ser a original
       aplicar(d);
       // mantém o tamanho que o token tinha no mapa
@@ -60,11 +45,7 @@ async function refazer(trocados) {
 async function criarTokens(itens) {
   if (!itens.length) return;
   try {
-    const gifs = await quaisSaoGif(itens.map((i) => i.image.url));
-    await OBR.scene.items.updateItems(itens.map((i) => i.id), (ds) => ds.forEach((d) => {
-      if (gifs.has(d.image.url)) d.image.mime = "image/gif";
-      aplicar(d);
-    }));
+    await OBR.scene.items.updateItems(itens.map((i) => i.id), (ds) => ds.forEach((d) => aplicar(d)));
   } catch {
     await OBR.notification.show("Sem permissão para alterar este token.", "ERROR");
   }
