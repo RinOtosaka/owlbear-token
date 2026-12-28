@@ -16,6 +16,15 @@ function log(item) {
   logged.set(item.id, line);
 }
 
+// O Owl Trackers não redesenha quando só o tamanho da imagem muda. Depois da troca,
+// um deslocamento invisível no offset faz ele recalcular posição e tamanho das barras.
+async function redesenharBarras(ids) {
+  await new Promise((pronto) => setTimeout(pronto, 600)); // espera o desenho anterior terminar
+  await OBR.scene.items.updateItems(ids, (drafts) => {
+    for (const { grid } of drafts) grid.offset.x += 0.01;
+  });
+}
+
 async function sync(items) {
   const images = items.filter((i) => i.type === "IMAGE");
   images.forEach(log);
@@ -28,6 +37,7 @@ async function sync(items) {
     await OBR.scene.items.updateItems([...replaced.keys()], (drafts) => {
       for (const item of drafts) reframe(item, replaced.get(item.id));
     });
+    redesenharBarras([...replaced.keys()]); // sem await: não atrasa a troca pela vida
   }
 
   // Troca pela vida: o mestre cuida de tudo. Sem mestre na sala, cada jogador
