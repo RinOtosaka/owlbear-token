@@ -1,0 +1,23 @@
+<!doctype html><html lang="pt-BR"><meta charset="utf-8"><style>:root{color-scheme:dark}body{margin:0;padding:16px;font:14px system-ui,sans-serif;color:#eee;background:#222431}label{display:flex;justify-content:space-between;margin-bottom:12px;gap:8px}input[type=number]{width:90px}p{font-size:12px;color:#aaa}button{padding:6px 14px}</style><body>
+<label>Quadrados na largura <input type="number" id="col" min="1" step="any"></label>
+<label>Quadrados na altura <input type="number" id="lin" min="1" step="any" placeholder="automático"></label>
+<p>Deixe a altura vazia para manter a proporção da imagem.</p>
+<button id="ok">Ajustar mapa</button> <button id="nao">Cancelar</button>
+<script type="module">
+import OBR from "https://cdn.jsdelivr.net/npm/@owlbear-rodeo/sdk@3.1.0/+esm";
+import { aplicar, doNome } from "./mapa.js";
+const id = new URLSearchParams(location.search).get("id");
+const $ = (s) => document.getElementById(s);
+const fechar = () => OBR.modal.close("mapa-grid/manual");
+OBR.onReady(async () => {
+  const [item] = await OBR.scene.items.getItems([id]);
+  $("col").value = doNome(item)?.col ?? +(item.image.width / item.grid.dpi).toFixed(2);
+  $("nao").onclick = fechar;
+  $("ok").onclick = async () => {
+    const col = Number($("col").value), lin = Number($("lin").value);
+    if (!(col > 0)) return $("col").focus();
+    await aplicar(id, { dpi: item.image.width / col, lin: lin > 0 ? lin : undefined });
+    fechar();
+  };
+});
+</script></body></html>

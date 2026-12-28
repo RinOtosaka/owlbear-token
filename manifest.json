@@ -1,9 +1,9 @@
 {
-  "name": "Token Automático",
-  "version": "1.6.0",
+  "name": "Token e Mapa",
+  "version": "2.0.0",
   "manifest_version": 1,
-  "description": "Transforma imagens em tokens circulares (D&D 5e 2014)",
+  "description": "Tokens circulares (D&D 5e 2014) e mapas ajustados ao grid",
   "icon": "/owlbear-token/token-auto-A.svg",
   "background_url": "/owlbear-token/background.html",
-  "action": { "title": "Token Automático", "icon": "/owlbear-token/token-auto-A.svg", "popover": "/owlbear-token/index.html", "width": 300, "height": 300 }
+  "action": { "title": "Token e Mapa", "icon": "/owlbear-token/token-auto-A.svg", "popover": "/owlbear-token/index.html", "width": 300, "height": 360 }
 }

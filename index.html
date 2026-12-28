@@ -3,10 +3,17 @@
 <style>
 :root{color-scheme:dark}
 body{margin:0;padding:16px;font:14px system-ui,sans-serif;color:#eee;background:#222431}
+nav{display:flex;gap:4px;margin-bottom:16px}
+nav button{flex:1;font:inherit;padding:6px;border:0;border-radius:6px;background:#33364a;color:#eee;cursor:pointer}
+nav button[aria-pressed=true]{background:#bb99ff;color:#1a1a24}
 label{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;gap:8px}
-select,input[type=range]{width:150px}
-p{font-size:12px;color:#aaa;margin:0}
+select{width:150px}
+p{font-size:12px;color:#aaa;margin:0 0 12px}
+#abrir{padding:6px 14px}
 </style></head><body>
+<nav><button id="aba-token" aria-pressed="true">Token</button><button id="aba-mapa" aria-pressed="false">Mapa</button></nav>
+
+<section id="token">
 <label>Cloud name (Cloudinary) <input type="text" id="nuvem" size="14"></label>
 <label>Criar token automaticamente <input type="checkbox" id="auto"></label>
 <label>Tamanho (5e) <select id="tamanho">
@@ -17,11 +24,34 @@ p{font-size:12px;color:#aaa;margin:0}
   <option value="top">Topo (retratos)</option><option value="center">Centro</option><option value="attention">Automático</option>
 </select></label>
 <p>Vale para imagens novas na camada Character. Nas que já estão na cena, clique com o botão direito.</p>
+</section>
+
+<section id="mapa" hidden>
+<label>Ajustar imagens novas sozinho <input type="checkbox" id="mapa-auto"></label>
+<label>Centralizar no grid <input type="checkbox" id="mapa-centro"></label>
+<button id="abrir">Enviar para Scenes ou Maps</button>
+<p style="margin-top:12px">Para acertar sempre, coloque as medidas no nome do arquivo, como "Taverna 30x20". Sem isso, a extensão procura as linhas do grid na imagem.</p>
+</section>
+
+<p>Versão 2.0.0</p>
 <script type="module">
+import OBR from "https://cdn.jsdelivr.net/npm/@owlbear-rodeo/sdk@3.1.0/+esm";
 import { ler, salvar } from "./config.js";
+import { ler as lerMapa, salvar as salvarMapa } from "./mapa/config.js";
+const $ = (id) => document.getElementById(id);
+
+for (const aba of ["token", "mapa"]) {
+  $("aba-" + aba).onclick = () => {
+    for (const a of ["token", "mapa"]) {
+      $(a).hidden = a !== aba;
+      $("aba-" + a).setAttribute("aria-pressed", a === aba);
+    }
+  };
+}
+
 const c = ler();
 for (const k of ["nuvem", "auto", "tamanho", "corte"]) {
-  const el = document.getElementById(k);
+  const el = $(k);
   const prop = el.type === "checkbox" ? "checked" : "value";
   el[prop] = c[k];
   el.addEventListener("change", () => {
@@ -29,4 +59,16 @@ for (const k of ["nuvem", "auto", "tamanho", "corte"]) {
     salvar(c);
   });
 }
+
+const m = lerMapa();
+for (const k of ["auto", "centro"]) {
+  const el = $("mapa-" + k);
+  el.checked = m[k];
+  el.onchange = () => { m[k] = el.checked; salvarMapa(m); };
+}
+
+OBR.onReady(() => {
+  $("abrir").onclick = () => OBR.modal.open({
+    id: "mapa-grid/importar", url: new URL("./mapa/importar.html", location.href).href, width: 640, height: 700 });
+});
 </script></body></html>

@@ -1,0 +1,122 @@
+<!doctype html><html lang="pt-BR"><meta charset="utf-8">
+<style>:root{color-scheme:dark}body{margin:0;padding:16px;font:14px system-ui,sans-serif;color:#eee;background:#222431}
+label{display:flex;justify-content:space-between;align-items:center;margin:10px 0;gap:8px}input[type=number]{width:70px}
+li{list-style:none}ul{padding:0}li span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}small{color:#aaa}button{padding:6px 14px}</style><body>
+<label>Imagens <input type="file" id="arquivos" accept="image/*" multiple></label>
+<label>Enviar para <select id="destino"><option value="scenes">Scenes</option><option value="maps">Maps</option></select></label>
+<label>Centralizar no grid <input type="checkbox" id="centro"></label>
+<label>Usar o grid desenhado na imagem <input type="checkbox" id="linhas"></label>
+<div id="marcar" hidden>
+<p>Arraste de um cruzamento de linhas até outro. <label>Quadrados na largura marcada <input type="number" id="n" min="1" value="3"></label></p>
+<div id="rolagem" style="overflow:auto;max-height:340px;cursor:crosshair"><div id="quadro" style="position:relative;width:max-content;touch-action:none;user-select:none">
+<img id="mapa" draggable="false" style="display:block;max-width:none"><div id="sel" style="position:absolute;border:1px solid #f0f;outline:1px solid #fff;pointer-events:none"></div></div></div>
+<button id="usar">Usar marcação</button> <button id="voltar">Voltar</button></div>
+<small>Quadrados na largura de cada imagem:</small><ul id="lista"></ul>
+<button id="enviar" disabled>Enviar</button> <button id="fechar">Fechar</button> <p id="aviso" role="status"></p>
+<script type="module">
+import OBR, { buildImageUpload, buildSceneUpload } from "https://cdn.jsdelivr.net/npm/@owlbear-rodeo/sdk@3.1.0/+esm";
+import { medir } from "./mapa.js";
+import { ler } from "./config.js";
+const $ = (id) => document.getElementById(id);
+let fila = [];
+$("centro").checked = ler().centro;
+
+$("arquivos").onchange = $("linhas").onchange = async () => {
+  $("centro").disabled = $("linhas").checked;
+  $("enviar").disabled = true;
+  $("lista").replaceChildren();
+  fila = [];
+  for (const original of $("arquivos").files) {
+    $("aviso").textContent = `Lendo ${original.name}…`;
+    try {
+      const file = new File([await original.arrayBuffer()], original.name, { type: original.type });
+      const url = URL.createObjectURL(file);
+      const img = new Image();
+      img.src = url;
+      await img.decode();
+      const name = file.name.replace(/\.[^.]+$/, "");
+      const image = { url, width: img.width, height: img.height };
+      const m = await medir({ name, image, layer: "MAP" }, $("linhas").checked);
+      URL.revokeObjectURL(url);
+      const li = document.createElement("li"), rotulo = document.createElement("label");
+      const texto = document.createElement("span"), campo = document.createElement("input");
+      texto.textContent = name + (m ? "" : " (grid não encontrado)");
+      Object.assign(campo, { type: "number", min: 1, step: "any", value: m ? +(img.width / m.dpi).toFixed(2) : "" });
+      const botao = Object.assign(document.createElement("button"), { textContent: "Marcar" });
+      const dados = { file, name, image, m, campo, sugerido: campo.value };
+      botao.onclick = () => marcar(dados, texto);
+      rotulo.append(texto, campo, botao); li.append(rotulo); $("lista").append(li);
+      fila.push(dados);
+    } catch {
+      $("lista").append(Object.assign(document.createElement("li"), { textContent: `Não consegui abrir ${original.name}.` }));
+    }
+  }
+  $("aviso").textContent = "";
+  $("enviar").disabled = !fila.length;
+};
+
+let atual, caixa, inicio;
+function marcar(dados, texto) {
+  atual = { dados, texto };
+  caixa = null;
+  $("sel").style.cssText += ";width:0;height:0";
+  URL.revokeObjectURL($("mapa").src);
+  $("mapa").src = URL.createObjectURL(dados.file);
+  $("marcar").hidden = false;
+  $("marcar").scrollIntoView();
+}
+const ponto = (e) => {
+  const r = $("mapa").getBoundingClientRect();
+  return { x: e.clientX - r.left, y: e.clientY - r.top };
+};
+$("quadro").onpointerdown = (e) => { inicio = ponto(e); $("quadro").setPointerCapture(e.pointerId); };
+$("quadro").onpointermove = (e) => {
+  if (!inicio) return;
+  const p = ponto(e);
+  caixa = { x: Math.min(p.x, inicio.x), y: Math.min(p.y, inicio.y), w: Math.abs(p.x - inicio.x), h: Math.abs(p.y - inicio.y) };
+  Object.assign($("sel").style, { left: caixa.x + "px", top: caixa.y + "px", width: caixa.w + "px", height: caixa.h + "px" });
+};
+$("quadro").onpointerup = $("quadro").onpointercancel = () => { inicio = null; };
+$("voltar").onclick = () => { $("marcar").hidden = true; };
+$("usar").onclick = () => {
+  const n = Number($("n").value);
+  if (!caixa || caixa.w < 10 || !(n > 0)) return;
+  const d = atual.dados, dpi = caixa.w / n;
+  d.m = { dpi, faseX: caixa.x % dpi, faseY: caixa.y % dpi };
+  d.campo.value = d.sugerido = +(d.image.width / dpi).toFixed(2);
+  d.marcado = true;
+  atual.texto.textContent = d.name + " (marcado)";
+  $("marcar").hidden = true;
+};
+
+function montar({ file, name, image, m, campo, sugerido, marcado }) {
+  const mudou = campo.value !== String(sugerido);
+  const dpi = !mudou && m ? m.dpi : image.width / Number(campo.value);
+  // o ponto "offset" da imagem é o que cai sobre um cruzamento do grid
+  let offset = { x: mudou || !m ? 0 : m.faseX, y: mudou || !m ? 0 : m.faseY };
+  if ($("centro").checked && !$("linhas").checked && !marcado) {
+    const meio = (tam) => tam / 2 - (Math.ceil(tam / dpi - 0.05) % 2 ? dpi / 2 : 0);
+    offset = { x: meio(image.width), y: meio(image.height) };
+  }
+  const envio = buildImageUpload(file).build();
+  envio.name = name;
+  envio.grid = { dpi, offset };
+  return envio;
+}
+
+OBR.onReady(() => {
+  $("fechar").onclick = () => OBR.modal.close("mapa-grid/importar");
+  $("enviar").onclick = async () => {
+    const falta = fila.find((f) => !(Number(f.campo.value) > 0));
+    if (falta) { $("aviso").textContent = `Informe os quadrados de ${falta.name}.`; return falta.campo.focus(); }
+    try {
+      const imagens = fila.map(montar);
+      if ($("destino").value === "maps") await OBR.assets.uploadImages(imagens, "MAP");
+      else await OBR.assets.uploadScenes(imagens.map((i) => buildSceneUpload().baseMap(i).name(i.name).build()));
+      $("aviso").textContent = "Envio iniciado. Confira a biblioteca do Owlbear.";
+    } catch (erro) {
+      $("aviso").textContent = `O Owlbear recusou o envio: ${erro?.message ?? erro?.error?.message ?? "erro desconhecido"}`;
+    }
+  };
+});
+</script></body></html>
