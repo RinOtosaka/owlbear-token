@@ -4,6 +4,44 @@ import { aplicar, CHAVE } from "./token.js";
 
 const ANEL = "token-auto/anel";
 
+// o que cada token era antes da última mudança, para perceber o "substituir imagem"
+const tokens = new Map();
+function lembrar(i) {
+  const original = i.metadata[CHAVE]?.image.url;
+  if (original) tokens.set(i.id, { original, url: i.image.url, grid: i.grid, scale: i.scale });
+  else tokens.delete(i.id);
+}
+
+// devolve os tokens que receberam outra imagem (feita por este jogador)
+function substituidos(itens) {
+  const trocados = [];
+  for (const i of itens) {
+    const antes = tokens.get(i.id);
+    // imagem diferente da do token e da original: não é ajuste nem "voltar à original"
+    const trocou = antes && isImage(i) && i.image.url !== antes.url && i.image.url !== antes.original
+      && !i.image.url.startsWith("https://res.cloudinary.com/");
+    if (trocou && i.lastModifiedUserId === OBR.player.id) trocados.push({ id: i.id, antes });
+    if (isImage(i)) lembrar(i);
+  }
+  return trocados;
+}
+
+async function refazer(trocados) {
+  if (!trocados.length) return;
+  const antes = new Map(trocados.map((t) => [t.id, t.antes]));
+  try {
+    await OBR.scene.items.updateItems([...antes.keys()], (ds) => ds.forEach((d) => {
+      delete d.metadata[CHAVE]; // a imagem nova passa a ser a original
+      aplicar(d);
+      // mantém o tamanho que o token tinha no mapa
+      d.grid = antes.get(d.id).grid;
+      d.scale = antes.get(d.id).scale;
+    }));
+  } catch {
+    await OBR.notification.show("Sem permissão para alterar este token.", "ERROR");
+  }
+}
+
 async function criarTokens(itens) {
   if (!itens.length) return;
   try {
@@ -57,9 +95,12 @@ OBR.onReady(() => {
     if (!pronta) return;
     const atuais = await OBR.scene.items.getItems();
     const vistos = new Set(atuais.map((i) => i.id));
+    tokens.clear();
+    atuais.filter(isImage).forEach(lembrar);
     parar = OBR.scene.items.onChange(async (itens) => {
       const novos = itens.filter((i) => !vistos.has(i.id));
       novos.forEach((i) => vistos.add(i.id));
+      await refazer(substituidos(itens));
       if (!ler().auto) return;
       // só quem inseriu processa, para não duplicar entre jogadores
       await criarTokens(novos.filter((i) =>
