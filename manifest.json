@@ -1,9 +1,8 @@
 {
   "name": "Token Automático",
-  "version": "1.4.2",
+  "version": "1.5.0",
   "manifest_version": 1,
   "description": "Transforma imagens em tokens circulares (D&D 5e 2014)",
-  "icon": "/owlbear-token/token-auto-A.svg",
   "background_url": "/owlbear-token/background.html",
-  "action": { "title": "Token Automático", "icon": "/owlbear-token/token-auto-A.svg", "popover": "/owlbear-token/index.html", "width": 300, "height": 300 }
+  "action": { "title": "Token Automático", "icon": "/owlbear-token/token.svg", "popover": "/owlbear-token/index.html", "width": 300, "height": 300 }
 }
