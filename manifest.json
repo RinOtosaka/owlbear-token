@@ -1,9 +1,9 @@
 {
   "name": "Token e Mapa",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "manifest_version": 1,
-  "description": "Tokens circulares (D&D 5e 2014) e mapas ajustados ao grid",
+  "description": "Tokens circulares (D&D 5e 2014) mapas ajustados ao grid e imagem por vida",
   "icon": "/owlbear-token/token-auto-A.svg",
   "background_url": "/owlbear-token/background.html",
-  "action": { "title": "Token e Mapa", "icon": "/owlbear-token/token-auto-A.svg", "popover": "/owlbear-token/index.html", "width": 300, "height": 360 }
+  "action": { "title": "Token e Mapa", "icon": "/owlbear-token/token-auto-A.svg", "popover": "/owlbear-token/index.html", "width": 300, "height": 440 }
 }

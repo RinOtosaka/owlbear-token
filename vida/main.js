@@ -1,0 +1,57 @@
+import OBR, { applyState, needsApply, reframe, snapshot, wasReplaced } from "./shared.js?v=11";
+
+const seen = new Map(); // última imagem de cada token
+let isGM = false;
+
+// Diagnóstico temporário: registra no console cada mudança de imagem ou tamanho
+const logged = new Map();
+function log(item) {
+  const { url, width, height } = item.image;
+  const line = JSON.stringify({
+    nome: item.name, img: url.slice(-25), width, height,
+    dpi: item.grid.dpi, offset: item.grid.offset, scale: item.scale,
+    moldura: "token-auto/original" in item.metadata,
+  });
+  if (logged.get(item.id) !== line) console.log("[hp-image]", line);
+  logged.set(item.id, line);
+}
+
+async function sync(items) {
+  const images = items.filter((i) => i.type === "IMAGE");
+  images.forEach(log);
+  // Replace Image: só quem trocou processa
+  const replaced = new Map(images
+    .filter((i) => i.lastModifiedUserId === OBR.player.id && wasReplaced(i, seen.get(i.id)))
+    .map((i) => [i.id, seen.get(i.id)]));
+  for (const i of images) seen.set(i.id, snapshot(i));
+  if (replaced.size) {
+    await OBR.scene.items.updateItems([...replaced.keys()], (drafts) => {
+      for (const item of drafts) reframe(item, replaced.get(item.id));
+    });
+  }
+
+  // Troca pela vida: o mestre cuida de tudo. Sem mestre na sala, cada jogador
+  // cuida só dos tokens que ele mesmo alterou (evita dois navegadores trocando juntos)
+  let pending = images.filter(needsApply);
+  if (!isGM) {
+    const others = await OBR.party.getPlayers();
+    if (others.some((p) => p.role === "GM")) return;
+    pending = pending.filter((i) => i.lastModifiedUserId === OBR.player.id);
+  }
+  const ids = pending.map((i) => i.id);
+  if (ids.length === 0) return;
+
+  await OBR.scene.items.updateItems(ids, (drafts) => {
+    for (const item of drafts) applyState(item);
+  });
+}
+
+OBR.onReady(async () => {
+  isGM = (await OBR.player.getRole()) === "GM";
+  OBR.scene.items.onChange(sync);
+  const start = async (ready) => {
+    if (ready) await sync(await OBR.scene.items.getItems());
+  };
+  OBR.scene.onReadyChange(start);
+  await start(await OBR.scene.isReady());
+});
