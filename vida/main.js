@@ -1,4 +1,5 @@
 import OBR, { applyState, needsApply, reframe, snapshot, wasReplaced } from "./shared.js?v=12";
+import { conferirGif } from "./gif.js";
 
 const seen = new Map(); // última imagem de cada token
 let isGM = false;
@@ -28,6 +29,9 @@ async function redesenharBarras(ids) {
 async function sync(items) {
   const images = items.filter((i) => i.type === "IMAGE");
   images.forEach(log);
+  // sem await: conferir o GIF não atrasa as outras trocas
+  images.filter((i) => i.lastModifiedUserId === OBR.player.id)
+    .forEach((i) => conferirGif(OBR, i).catch(console.error));
   // Replace Image: só quem trocou processa
   const replaced = new Map(images
     .filter((i) => i.lastModifiedUserId === OBR.player.id && wasReplaced(i, seen.get(i.id)))
