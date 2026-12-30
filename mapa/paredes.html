@@ -8,6 +8,7 @@ header{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;padding:8px}
 button{font:inherit;padding:5px 9px;border:0;border-radius:6px;background:#33364a;color:#eee;cursor:pointer}
 button[aria-pressed=true],#aplicar{background:#bb99ff;color:#1a1a24}
 label{display:flex;gap:4px;align-items:center}
+label[hidden]{display:none}
 input[type=range]{width:90px}
 #area{flex:1;overflow:auto;background:#14151b}
 canvas{display:block;cursor:crosshair;touch-action:none}
@@ -17,6 +18,7 @@ canvas{display:block;cursor:crosshair;touch-action:none}
 <header>
   <span id="modos">
     <button data-m="clicar" aria-pressed="true">Clicar na parede</button>
+    <button data-m="chao">Clicar no chão</button>
     <button data-m="cor">Pegar cor</button>
     <button data-m="linha">Parede reta</button>
     <button data-m="livre">Traço livre</button>
@@ -27,8 +29,10 @@ canvas{display:block;cursor:crosshair;touch-action:none}
   </span>
   <span id="cores"></span>
   <label>Tolerância <input type="range" id="tol" min="5" max="150" value="40"></label>
-  <label>Ignorar traços finos <input type="range" id="fino" min="0" max="8" value="2"></label>
-  <label>Ignorar objetos <input type="range" id="objetos" min="0" max="8" step="0.5" value="2.5"></label>
+  <label>Tipo <select id="tipo"><option value="linhas">Masmorra (paredes retas)</option><option value="pedra">Ruínas (pedra clara)</option><option value="grossas">Paredes grossas escuras</option><option value="cor">Pela cor escolhida</option></select></label>
+  <label>Sensibilidade <input type="range" id="sens" min="1" max="9" value="5"></label>
+  <label class="so-cor" hidden>Ignorar traços finos <input type="range" id="fino" min="0" max="8" value="2"></label>
+  <label class="so-cor" hidden>Ignorar objetos <input type="range" id="objetos" min="0" max="8" step="0.5" value="2.5"></label>
   <button id="detectar">Detectar tudo</button>
   <button id="desfazer">Desfazer</button>
   <label><input type="checkbox" id="ima"> Prender no grid</label>
@@ -43,17 +47,18 @@ canvas{display:block;cursor:crosshair;touch-action:none}
 import OBR, { buildCurve } from "https://cdn.jsdelivr.net/npm/@owlbear-rodeo/sdk@3.1.0/+esm";
 import { abrir } from "./grade.js";
 import { ler } from "./config.js";
-import { mascara, afinar, fechar, borrar, amostras, regiao, semObjetos, simplificar, contornos, cortar, juntar } from "./paredes-core.js?v=2";
+import { mascara, afinar, fechar, borrar, amostras, regiao, semObjetos, simplificar, contornos, Q, pedraClara, linhasRetas, paredesGrossas, preencher, cortar, juntar } from "./paredes-core.js?v=4";
 
 const $ = (id) => document.getElementById(id);
 const ID = new URLSearchParams(location.search).get("id");
 const SMOKE = "com.battle-system.smoke/";
 const MARCA = "mapa-grid/parede";
 const tela = $("tela"), ctx = tela.getContext("2d");
-let item, cena, fundo, rgba, suave, rastro, k = 1, segs = [], cores = [], passado = [], modo = "clicar", inicio, ultimo, mouse;
+let item, cena, original, fundo, rgba, suave, rastro, k = 1, segs = [], cores = [], passado = [], modo = "clicar", inicio, ultimo, mouse;
 const aviso = (t) => ($("aviso").textContent = t);
 const AJUDA = {
-  clicar: "Clique em cima de uma parede: só o trecho ligado a ela é marcado. Se vazar para o chão, desfaça e baixe a tolerância; se faltar, aumente.",
+  clicar: "Para detectar sozinho, escolha o Tipo e clique em Detectar tudo. Ou clique em cima de uma parede: só o trecho ligado a ela é marcado. Se vazar para o chão, desfaça e baixe a tolerância; se faltar, aumente.",
+  chao: "Clique no chão de uma sala ou corredor para contornar tudo. Depois marque as portas. Se vazar, baixe a tolerância; se ficar pela metade, aumente.",
   cor: "Clique nas cores das paredes e depois em Detectar tudo. Sem cor escolhida, pega o que for escuro.",
   livre: "Segure e passe o mouse por cima da parede, acompanhando as curvas.",
   redonda: "Arraste um retângulo em volta da sala redonda ou pilar.",
@@ -79,7 +84,7 @@ function daCena(p) {
 function ponto(ev) {
   const r = tela.getBoundingClientRect();
   const p = [((ev.clientX - r.left) / r.width) * tela.width / k, ((ev.clientY - r.top) / r.height) * tela.height / k];
-  if (!$("ima").checked || ["cor", "clicar", "apagar"].includes(modo)) return p;
+  if (!$("ima").checked || ["cor", "clicar", "chao", "apagar"].includes(modo)) return p;
   const c = paraCena(p), m = cena / 2;
   return daCena({ x: Math.round(c.x / m) * m, y: Math.round(c.y / m) * m });
 }
@@ -129,6 +134,25 @@ function clicar(p) {
   aviso("Parede marcada. Clique em outra, ou corrija com as demais ferramentas.");
 }
 
+// contorna o chão ligado ao ponto clicado: as bordas viram paredes
+function clicarChao(p) {
+  const { width: w, height: h } = tela;
+  const x = Math.min(w - 1, Math.max(0, Math.floor(p[0] * k))), y = Math.min(h - 1, Math.max(0, Math.floor(p[1] * k)));
+  suave ??= borrar(rgba, w, h);
+  let m = mascara(suave, w, h, amostras(suave, w, h, x, y, 8), Number($("tol").value) * 0.65);
+  // atravessa as linhas do grid sem atravessar paredes
+  const r = Math.max(2, Math.round((item.grid.dpi / item.scale.x) * k * 0.06));
+  m = regiao(fechar(m, w, h, r), w, x, y);
+  m = preencher(m, w, h);
+  const area = m.reduce((a, b) => a + b, 0);
+  if (!area) return aviso("Nada encontrado nesse ponto. Aumente a tolerância.");
+  if (area > w * h * 0.7) return aviso("A seleção vazou para o mapa todo. Baixe a tolerância ou use Traço livre.");
+  const novos = emSegmentos(contornos(m, w, h, 2.5)).map((s) => [...s, 3]);
+  if (novos.length > 2000) return aviso("Contorno detalhado demais. Baixe a tolerância ou use Traço livre.");
+  mudar([...segs, ...novos]);
+  aviso("Sala contornada. Use Porta nas passagens.");
+}
+
 function mudar(novos) {
   passado.push(segs);
   if (passado.length > 40) passado.shift();
@@ -143,6 +167,8 @@ tela.onpointerdown = (ev) => {
   const p = ponto(ev);
   if (modo === "clicar") {
     clicar(p);
+  } else if (modo === "chao") {
+    clicarChao(p);
   } else if (modo === "cor") {
     const x = Math.min(tela.width - 1, Math.floor(p[0] * k)), y = Math.min(tela.height - 1, Math.floor(p[1] * k));
     const c = [...rgba.slice((y * tela.width + x) * 4, (y * tela.width + x) * 4 + 3)];
@@ -199,16 +225,30 @@ for (const b of $("modos").children) b.onclick = () => {
 };
 $("desfazer").onclick = () => { if (passado.length) segs = passado.pop(); encerrar(); };
 
+$("tipo").onchange = () => { for (const l of document.querySelectorAll(".so-cor")) l.hidden = $("tipo").value !== "cor"; };
 $("detectar").onclick = () => {
   aviso("Detectando...");
   setTimeout(() => {
-    const { width: w, height: h } = tela;
-    const quadrado = (item.grid.dpi / item.scale.x) * k;
-    let m = mascara((suave ??= borrar(rgba, w, h)), w, h, cores, Number($("tol").value));
-    m = fechar(afinar(m, w, h, Number($("fino").value)), w, h, 2);
-    m = semObjetos(m, w, h, quadrado * Number($("objetos").value));
-    const novos = emSegmentos(contornos(m, w, h, 1.5)).map((s) => [...s, 1]);
-    if (novos.length > 4000) return aviso("Muitos detalhes detectados. Escolha a cor das paredes, baixe a tolerância ou aumente \"Ignorar traços finos\".");
+    let novos;
+    const tipo = $("tipo").value;
+    const quadrado = item.grid.dpi / item.scale.x; // em pixels da imagem
+    if (tipo === "cor") {
+      const { width: w, height: h } = tela;
+      let m = mascara((suave ??= borrar(rgba, w, h)), w, h, cores, Number($("tol").value));
+      m = fechar(afinar(m, w, h, Number($("fino").value)), w, h, 2);
+      m = semObjetos(m, w, h, quadrado * k * Number($("objetos").value));
+      novos = emSegmentos(contornos(m, w, h, 1.5)).map((s) => [...s, 1]);
+    } else {
+      const z = Math.min(Q / quadrado, 2400 / Math.max(item.image.width, item.image.height));
+      const c = Object.assign(document.createElement("canvas"), { width: Math.round(item.image.width * z), height: Math.round(item.image.height * z) });
+      const f = c.getContext("2d", { willReadFrequently: true });
+      f.imageSmoothingQuality = "high";
+      f.drawImage(original, 0, 0, c.width, c.height);
+      const detectar = { pedra: pedraClara, linhas: linhasRetas, grossas: paredesGrossas }[tipo];
+      novos = detectar(f.getImageData(0, 0, c.width, c.height).data, c.width, c.height, Number($("sens").value))
+        .map(([a, b, d, e]) => [a / z, b / z, d / z, e / z, 1]);
+    }
+    if (novos.length > 4000) return aviso("Muitos detalhes detectados. Baixe a sensibilidade ou confira o alinhamento do grid.");
     // redetectar troca só o que foi detectado; o que você desenhou fica
     mudar([...segs.filter((s) => s[4] !== 1), ...novos]);
     aviso(`${novos.length} trechos detectados. Apague o que sobrar, desenhe o que faltar e marque as portas.`);
@@ -256,6 +296,7 @@ OBR.onReady(async () => {
     let img;
     try { img = await abrir(item.image.url); }
     catch { img = await abrir(`https://res.cloudinary.com/${ler().nuvem}/image/fetch/f_auto/${encodeURIComponent(item.image.url)}`); }
+    original = img;
     k = Math.min(1, 1600 / Math.max(item.image.width, item.image.height));
     fundo = Object.assign(document.createElement("canvas"), { width: Math.round(item.image.width * k), height: Math.round(item.image.height * k) });
     const f = fundo.getContext("2d", { willReadFrequently: true });

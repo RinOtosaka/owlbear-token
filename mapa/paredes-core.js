@@ -171,3 +171,143 @@ export function juntar(segs) {
   }
   return linhas;
 }
+
+// ---------- detecção automática ----------
+// Trabalha com a imagem redimensionada para 1 quadrado = Q pixels.
+export const Q = 40;
+
+const cinzas = (rgba) => Float32Array.from({ length: rgba.length / 4 }, (_, i) => 0.299 * rgba[i * 4] + 0.587 * rgba[i * 4 + 1] + 0.114 * rgba[i * 4 + 2]);
+
+// média local numa janela de raio r
+function media(g, w, h, r) {
+  const s = new Float64Array((w + 1) * (h + 1));
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++)
+    s[(y + 1) * (w + 1) + x + 1] = g[y * w + x] + s[y * (w + 1) + x + 1] + s[(y + 1) * (w + 1) + x] - s[y * (w + 1) + x];
+  const o = new Float32Array(w * h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const a = Math.max(0, x - r), b = Math.min(w, x + r + 1), c = Math.max(0, y - r), d = Math.min(h, y + r + 1);
+    o[y * w + x] = (s[d * (w + 1) + b] - s[c * (w + 1) + b] - s[d * (w + 1) + a] + s[c * (w + 1) + a]) / ((b - a) * (d - c));
+  }
+  return o;
+}
+
+// sensibilidade de 1 a 9 (5 = padrão): quanto maior, menos contraste é exigido
+const limiar = (base, sens) => base * (1.5 - sens / 10);
+
+// PEDRA CLARA: blocos claros e pouco coloridos em relação ao entorno
+export function pedraClara(rgba, w, h, sens = 5) {
+  const g = cinzas(rgba), med = media(g, w, h, 30), dif = limiar(22, sens);
+  let m = new Uint8Array(w * h);
+  for (let i = 0; i < m.length; i++) {
+    const r = rgba[i * 4], v = rgba[i * 4 + 1], b = rgba[i * 4 + 2], max = Math.max(r, v, b);
+    const sat = max ? ((max - Math.min(r, v, b)) / max) * 255 : 0;
+    m[i] = +(sat < 115 && g[i] > 75 && g[i] > med[i] + dif);
+  }
+  m = fechar(afinar(m, w, h, 1), w, h, 4);
+  // só manchas compridas, fora da moldura/marca d'água
+  const visto = new Uint8Array(m.length), bx = w * 0.07, by = h * 0.07;
+  for (let i = 0; i < m.length; i++) {
+    if (!m[i] || visto[i]) continue;
+    const pilha = [i], grupo = [];
+    let x0 = w, x1 = 0, y0 = h, y1 = 0;
+    visto[i] = 1;
+    while (pilha.length) {
+      const p = pilha.pop(), x = p % w, y = (p - x) / w;
+      grupo.push(p);
+      x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+        const nx = x + dx, ny = y + dy, q = ny * w + nx;
+        if (nx >= 0 && ny >= 0 && nx < w && ny < h && m[q] && !visto[q]) { visto[q] = 1; pilha.push(q); }
+      }
+    }
+    const moldura = x1 < bx || x0 > w - bx || y1 < by || y0 > h - by;
+    if (moldura || Math.max(x1 - x0, y1 - y0) + 1 < Q * 1.3) for (const p of grupo) m[p] = 0;
+  }
+  return contornos(m, w, h, 2);
+}
+
+// MASMORRA: traços escuros compridos, retos (horizontais e verticais)
+export function linhasRetas(rgba, w, h, sens = 5) {
+  const g = cinzas(rgba), med = media(g, w, h, 7), dif = limiar(18, sens);
+  const m = Uint8Array.from(g, (v, i) => +(v < 120 && v < med[i] - dif));
+  const min = Q * 0.8, falha = Q * 0.12, junto = Q * 0.4;
+  let linhas = [];
+  for (const vert of [false, true]) {
+    const W = vert ? h : w, H = vert ? w : h;
+    const em = (x, y) => y >= 0 && y < H && m[vert ? x * w + y : y * w + x];
+    const grupos = [];
+    for (let y = 0; y < H; y++) {
+      let ini = -1, fim = -1, n = 0;
+      const fechaCorrida = () => {
+        const len = fim - ini + 1;
+        if (ini < 0 || len < min || n < len * 0.85) return;
+        let gr = grupos.find((o) => y - o.y1 <= junto && y - o.y0 <= junto * 2 && Math.min(fim + 1, o.b) - Math.max(ini, o.a) > -falha);
+        if (!gr) grupos.push((gr = { y0: y, y1: y, a: ini, b: fim + 1, soma: 0, peso: 0 }));
+        gr.y1 = y; gr.a = Math.min(gr.a, ini); gr.b = Math.max(gr.b, fim + 1);
+        gr.soma += y * len; gr.peso += len;
+      };
+      for (let x = 0; x < W; x++) {
+        if (!(em(x, y - 1) || em(x, y) || em(x, y + 1))) continue;
+        if (ini < 0 || x - fim > falha) { fechaCorrida(); ini = x; n = 0; }
+        fim = x; n++;
+      }
+      fechaCorrida();
+    }
+    for (const o of grupos) {
+      const c = o.soma / o.peso;
+      linhas.push(vert ? [c, o.a, c, o.b] : [o.a, c, o.b, c]);
+    }
+  }
+  // encosta as pontas nas linhas que cruzam
+  const alcance = Q * 0.45;
+  for (const l of linhas) {
+    const v = l[0] === l[2];
+    for (const i of [0, 2]) {
+      const eixo = v ? i + 1 : i, atual = l[eixo], outro = v ? l[0] : l[1];
+      let melhor;
+      for (const o of linhas) {
+        if ((o[0] === o[2]) === v) continue;
+        const pos = v ? o[1] : o[0], [lo, hi] = v ? [o[0], o[2]] : [o[1], o[3]];
+        if (Math.abs(pos - atual) <= alcance && lo - alcance <= outro && outro <= hi + alcance && (melhor === undefined || Math.abs(pos - atual) < Math.abs(melhor - atual))) melhor = pos;
+      }
+      if (melhor !== undefined) l[eixo] = melhor;
+    }
+  }
+  // tira a moldura e linhas soltas: fica só o que forma uma estrutura
+  linhas = linhas.filter((l) => !(l[1] === l[3] && Math.min(l[1], h - l[1]) < h * 0.04) && !(l[0] === l[2] && Math.min(l[0], w - l[0]) < w * 0.04));
+  const pai = linhas.map((_, i) => i);
+  const raiz = (i) => { while (pai[i] !== i) i = pai[i] = pai[pai[i]]; return i; };
+  const toca = (a, b, k) => Math.min(a[k], a[k + 2]) - Q * 0.2 <= Math.max(b[k], b[k + 2]) && Math.min(b[k], b[k + 2]) - Q * 0.2 <= Math.max(a[k], a[k + 2]);
+  linhas.forEach((a, i) => { for (let j = 0; j < i; j++) if (toca(a, linhas[j], 0) && toca(a, linhas[j], 1)) pai[raiz(i)] = raiz(j); });
+  const redes = new Map();
+  linhas.forEach((l, i) => redes.set(raiz(i), [...(redes.get(raiz(i)) ?? []), l]));
+  return [...redes.values()].filter((r) => {
+    const xs = r.flatMap((l) => [l[0], l[2]]), ys = r.flatMap((l) => [l[1], l[3]]);
+    return r.length > 1 && Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)) >= Q * 3;
+  }).flat().map((l) => [...l, 1]);
+}
+
+// tapa os buracos (móveis e pilares dentro da sala), para sobrar só o contorno de fora
+export function preencher(m, w, h) {
+  const fora = new Uint8Array(m.length), pilha = [];
+  for (let x = 0; x < w; x++) pilha.push(x, (h - 1) * w + x);
+  for (let y = 0; y < h; y++) pilha.push(y * w, y * w + w - 1);
+  while (pilha.length) {
+    const p = pilha.pop();
+    if (p < 0 || p >= m.length || m[p] || fora[p]) continue;
+    fora[p] = 1;
+    if (p % w) pilha.push(p - 1);
+    if (p % w < w - 1) pilha.push(p + 1);
+    pilha.push(p - w, p + w);
+  }
+  return Uint8Array.from(fora, (v) => +!v);
+}
+
+// PAREDES GROSSAS: preenchimento escuro e maciço (estilo planta)
+export function paredesGrossas(rgba, w, h, sens = 5) {
+  const g = cinzas(rgba);
+  let m = Uint8Array.from(g, (v) => +(v < 40 + sens * 10));
+  // some com o grid, os textos e os contornos finos
+  m = afinar(m, w, h, 4);
+  return contornos(semObjetos(m, w, h, Q * 2), w, h, 2);
+}

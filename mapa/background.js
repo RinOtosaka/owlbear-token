@@ -17,7 +17,7 @@ OBR.onReady(() => {
   }), { max: 1 });
   menu("paredes", "Paredes (Smoke & Spectre)", (ctx) => OBR.modal.open({
     id: "mapa-grid/paredes",
-    url: new URL("./paredes.html?v=2&id=" + encodeURIComponent(ctx.items[0].id), import.meta.url).href,
+    url: new URL("./paredes.html?v=4&id=" + encodeURIComponent(ctx.items[0].id), import.meta.url).href,
     fullScreen: true,
   }), { max: 1, roles: ["GM"] });
   const cada = (fn) => async (ctx) => { for (const i of ctx.items) await fn(i); };
