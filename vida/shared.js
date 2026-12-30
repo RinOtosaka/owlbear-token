@@ -1,5 +1,6 @@
 import OBR from "https://cdn.jsdelivr.net/npm/@owlbear-rodeo/sdk@3.1.0/+esm";
 export default OBR;
+import { ladoDoToken, MOLDURA, RETRATO } from "../token.js";
 
 const HP_KEY = "com.owl-trackers/trackers";
 // Chave nova: cópias antigas da extensão não enxergam os tokens e param de trocar a imagem
@@ -74,8 +75,6 @@ export function saveData(item, data) {
 // ===== Integração com o Token Automático =====
 const TOKEN_KEY = "token-auto/original"; // existe só nos tokens com moldura
 const FRAME_KEY = "com.exemplo.hp-image/moldura"; // moldura e tamanho usados no token
-const LADO = 256;
-const RETRATO = 224;
 const TOKEN_URL = /^(https:\/\/res\.cloudinary\.com\/[^/]+\/image\/fetch\/)(.+?)\/(r_max\/.+\/f_(?:png|gif)\/)(.+)$/;
 
 // Usada só se o token não tiver mais a moldura na imagem atual
@@ -84,9 +83,9 @@ function defaultFrame() {
   const ring64 = btoa(ring).replace(/\+/g, "-").replace(/\//g, "_");
   return {
     base: "https://res.cloudinary.com/momucov4/image/fetch/",
-    tail: `r_max/c_pad,w_${LADO},h_${LADO},b_transparent/l_fetch:${ring64}/fl_layer_apply/f_png/`,
+    tail: `r_max/c_pad,w_${MOLDURA},h_${MOLDURA},b_transparent/l_fetch:${ring64}/fl_layer_apply/f_png/`,
     gravity: "north",
-    dpi: LADO,
+    dpi: MOLDURA,
   };
 }
 
@@ -99,6 +98,7 @@ function applyFramed(item, target) {
     frame.tail = now[3];
     frame.gravity = /c_fill,g_([a-z]+)/.exec(now[2])?.[1] ?? frame.gravity;
     frame.dpi = item.grid.dpi;
+    frame.lado = item.image.width;
   }
   item.metadata[FRAME_KEY] = frame;
 
@@ -107,18 +107,29 @@ function applyFramed(item, target) {
   const meta = item.metadata[TOKEN_KEY];
   // O enquadramento manual vale só para a imagem em que foi feito
   const f = source === meta.image.url ? meta.foco : null;
-  const crop = f
-    ? `c_crop,x_${f.x.toFixed(4)},y_${f.y.toFixed(4)},w_${f.w.toFixed(4)},h_${f.h.toFixed(4)}/c_scale,w_${RETRATO},h_${RETRATO}`
-    : `c_fill,g_${frame.gravity},w_${RETRATO},h_${RETRATO}`;
   // GIF precisa continuar GIF, senão a animação se perde
   const gif = (source === meta.image.url ? meta.image.mime : target.image.mime) === "image/gif" || /\.gif($|[?#])/i.test(source);
   const formato = gif ? "gif" : "png";
-  const tail = frame.tail.replace(/f_(png|gif)\/$/, `f_${formato}/`);
+  // medidas da imagem de origem; se o slot já guarda um token, só temos o tamanho dele
+  const { width, height } = source === meta.image.url ? meta.image : target.image;
+  const nativo = f ? f.w * width
+    : saved && source !== meta.image.url ? width * RETRATO / MOLDURA : Math.min(width, height);
+  const lado = ladoDoToken(nativo, gif);
+  const retrato = Math.round(lado * RETRATO / MOLDURA);
+  // casas do grid que o token ocupava, para continuar do mesmo tamanho na mesa
+  const casas = (frame.lado ?? MOLDURA) / frame.dpi;
+  const crop = f
+    ? `c_crop,x_${f.x.toFixed(4)},y_${f.y.toFixed(4)},w_${f.w.toFixed(4)},h_${f.h.toFixed(4)}/c_scale,w_${retrato},h_${retrato}`
+    : `c_fill,g_${frame.gravity},w_${retrato},h_${retrato}`;
+  const tail = frame.tail
+    .replace(/c_pad,w_\d+,h_\d+/, `c_pad,w_${lado},h_${lado}`)
+    .replace(/(?:\/c_scale,w_\d+)?\/fl_layer_apply/, `/c_scale,w_${lado}/fl_layer_apply`)
+    .replace(/f_(png|gif)\/$/, `f_${formato}/`);
   item.image = {
     url: `${frame.base}${crop}/${tail}${encodeURIComponent(source)}`,
-    mime: `image/${formato}`, width: LADO, height: LADO,
+    mime: `image/${formato}`, width: lado, height: lado,
   };
-  item.grid = { dpi: frame.dpi, offset: { x: LADO / 2, y: LADO / 2 } };
+  item.grid = { dpi: lado / casas, offset: { x: lado / 2, y: lado / 2 } };
 }
 
 // ===== Replace Image =====
@@ -159,7 +170,8 @@ export function reframe(item, before) {
     frame.tail = was[3];
     frame.gravity = /c_fill,g_([a-z]+)/.exec(was[2])?.[1] ?? frame.gravity;
   }
-  frame.dpi = LADO / before.cells;
+  frame.lado = MOLDURA;
+  frame.dpi = MOLDURA / before.cells;
   item.metadata[FRAME_KEY] = frame;
   applyFramed(item, { image: item.image });
 }

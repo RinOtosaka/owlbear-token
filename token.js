@@ -7,6 +7,12 @@ export const RETRATO = 224;
 const MAXIMO = 1024;
 const MAXIMO_GIF = 512;
 
+// lado do token a partir dos pixels que o recorte tem na imagem de origem
+export function ladoDoToken(nativo, gif) {
+  const teto = gif ? MAXIMO_GIF : MAXIMO;
+  return Math.min(Math.max(Math.round(nativo * MOLDURA / RETRATO) || MOLDURA, MOLDURA), teto);
+}
+
 // transforma o rascunho de um item em token; foco = {x,y,w,h} em frações da imagem original
 export function aplicar(d, foco) {
   const c = ler();
@@ -24,8 +30,7 @@ export function aplicar(d, foco) {
   const { width, height } = d.metadata[CHAVE].image;
   const area = d.metadata[CHAVE].foco;
   const nativo = area ? area.w * width : Math.min(width, height);
-  const teto = gif ? MAXIMO_GIF : MAXIMO;
-  const lado = Math.min(Math.max(Math.round(nativo * MOLDURA / RETRATO) || MOLDURA, MOLDURA), teto);
+  const lado = ladoDoToken(nativo, gif);
   const retrato = Math.round(lado * RETRATO / MOLDURA);
 
   const gravidade = { top: "north", center: "center", attention: "auto" }[c.corte];

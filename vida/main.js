@@ -1,4 +1,4 @@
-import OBR, { applyState, needsApply, reframe, snapshot, wasReplaced } from "./shared.js?v=11";
+import OBR, { applyState, needsApply, reframe, snapshot, wasReplaced } from "./shared.js?v=12";
 
 const seen = new Map(); // última imagem de cada token
 let isGM = false;
