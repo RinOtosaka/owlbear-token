@@ -1,76 +1,23 @@
-<!doctype html>
-<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<style>
-:root{color-scheme:dark}
-body{margin:0;padding:16px;font:14px system-ui,sans-serif;color:#eee;background:#222431;text-align:center}
-#visor{position:relative;width:256px;height:256px;margin:0 auto 12px;cursor:grab;touch-action:none;user-select:none}
-#furo{position:absolute;left:16px;top:16px;width:224px;height:224px;border-radius:50%;overflow:hidden}
-#foto{position:absolute;max-width:none;pointer-events:none}
-#anel{position:absolute;inset:0;width:256px;pointer-events:none}
-input{width:256px}
-button{font:inherit;padding:8px 20px;margin:12px 4px 0;border:0;border-radius:6px;cursor:pointer}
-#ok{background:#bb99ff;color:#1a1a24}
-p{font-size:12px;color:#aaa;margin:0 0 12px}
-</style></head><body>
-<p>Arraste a imagem para posicionar.</p>
-<div id="visor"><div id="furo"><img id="foto" alt=""></div><img id="anel" src="./moldura2.png" alt=""></div>
-<label>Zoom<br><input type="range" id="zoom" min="1" max="6" step="0.05" value="1"></label>
-<div><button id="cancelar">Cancelar</button><button id="ok" disabled>Aplicar</button></div>
+<!doctype html><html lang="pt-BR"><meta charset="utf-8"><style>:root{color-scheme:dark}body{margin:0;padding:16px;font:14px system-ui,sans-serif;color:#eee;background:#222431}label{display:flex;justify-content:space-between;margin-bottom:12px;gap:8px}input[type=number]{width:90px}p{font-size:12px;color:#aaa}button{padding:6px 14px}</style><body>
+<label>Quadrados na largura <input type="number" id="col" min="1" step="any"></label>
+<label>Quadrados na altura <input type="number" id="lin" min="1" step="any" placeholder="automático"></label>
+<p>Deixe a altura vazia para manter a proporção da imagem.</p>
+<button id="ok">Ajustar mapa</button> <button id="nao">Cancelar</button>
 <script type="module">
 import OBR from "https://cdn.jsdelivr.net/npm/@owlbear-rodeo/sdk@3.1.0/+esm";
-import { aplicar, CHAVE, RETRATO } from "./token.js";
-
-const $ = (id) => document.getElementById(id);
+import { aplicar, doNome } from "./mapa.js";
 const id = new URLSearchParams(location.search).get("id");
-const fechar = () => OBR.modal.close("token-auto/ajustar");
-let L, A, cx, cy; // tamanho natural e centro escolhido, em pixels da imagem
-
-const lado = () => Math.min(L, A) / $("zoom").value;
-function desenhar() {
-  const s = lado(), k = RETRATO / s;
-  cx = Math.min(Math.max(cx, s / 2), L - s / 2);
-  cy = Math.min(Math.max(cy, s / 2), A - s / 2);
-  Object.assign($("foto").style, { width: L * k + "px", left: -(cx - s / 2) * k + "px", top: -(cy - s / 2) * k + "px" });
-}
-
+const $ = (s) => document.getElementById(s);
+const fechar = () => OBR.modal.close("mapa-grid/manual");
 OBR.onReady(async () => {
-  $("cancelar").onclick = fechar;
   const [item] = await OBR.scene.items.getItems([id]);
-  if (!item) return fechar();
-  const meta = item.metadata[CHAVE];
-  $("foto").onload = () => {
-    L = $("foto").naturalWidth; A = $("foto").naturalHeight;
-    const f = meta?.foco;
-    if (f) $("zoom").value = Math.min(L, A) / (f.w * L);
-    cx = f ? (f.x + f.w / 2) * L : L / 2;
-    cy = f ? (f.y + f.h / 2) * A : lado() / 2;
-    desenhar();
-    $("ok").disabled = false;
-  };
-  $("foto").src = (meta?.image ?? item.image).url;
-  $("zoom").oninput = () => L && desenhar();
-
-  let ultimo;
-  $("visor").onpointerdown = (e) => { ultimo = e; $("visor").setPointerCapture(e.pointerId); };
-  $("visor").onpointerup = () => { ultimo = null; };
-  $("visor").onpointermove = (e) => {
-    if (!ultimo || !L) return;
-    const k = lado() / RETRATO;
-    cx -= (e.clientX - ultimo.clientX) * k;
-    cy -= (e.clientY - ultimo.clientY) * k;
-    ultimo = e;
-    desenhar();
-  };
-
+  $("col").value = doNome(item)?.col ?? +((item.image.width / item.grid.dpi) * item.scale.x).toFixed(2);
+  $("nao").onclick = fechar;
   $("ok").onclick = async () => {
-    const s = lado();
-    const foco = { x: (cx - s / 2) / L, y: (cy - s / 2) / A, w: s / L, h: s / A };
-    try {
-      await OBR.scene.items.updateItems([id], (ds) => ds.forEach((d) => aplicar(d, foco)));
-      await fechar();
-    } catch {
-      OBR.notification.show("Sem permissão para alterar este token.", "ERROR");
-    }
+    const col = Number($("col").value), lin = Number($("lin").value);
+    if (!(col > 0)) return $("col").focus();
+    await aplicar(id, { dpi: item.image.width / col, lin: lin > 0 ? lin : undefined });
+    fechar();
   };
 });
 </script></body></html>
