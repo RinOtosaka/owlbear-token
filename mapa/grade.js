@@ -43,7 +43,7 @@ export function detectar(lum, w, h) {
   return { periodo: melhor.T, faseX: onda(px, melhor.T).fase, faseY: onda(py, melhor.T).fase };
 }
 
-async function abrir(url) {
+export async function abrir(url) {
   const img = new Image();
   img.crossOrigin = "anonymous";
   img.src = url;

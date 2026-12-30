@@ -15,6 +15,11 @@ OBR.onReady(() => {
     url: new URL("./ajustar.html?id=" + encodeURIComponent(ctx.items[0].id), import.meta.url).href,
     width: 300, height: 240,
   }), { max: 1 });
+  menu("paredes", "Paredes (Smoke & Spectre)", (ctx) => OBR.modal.open({
+    id: "mapa-grid/paredes",
+    url: new URL("./paredes.html?id=" + encodeURIComponent(ctx.items[0].id), import.meta.url).href,
+    fullScreen: true,
+  }), { max: 1, roles: ["GM"] });
   const cada = (fn) => async (ctx) => { for (const i of ctx.items) await fn(i); };
   menu("centro", "Centralizar no grid", cada((i) => alinhar(i, true)));
   menu("topo", "Alinhar pelo topo", cada((i) => alinhar(i, false)),

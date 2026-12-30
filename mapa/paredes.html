@@ -1,0 +1,223 @@
+<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+:root{color-scheme:dark}
+html,body{height:100%;margin:0}
+body{display:flex;flex-direction:column;font:13px system-ui,sans-serif;color:#eee;background:#222431}
+header{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;padding:8px}
+button{font:inherit;padding:5px 9px;border:0;border-radius:6px;background:#33364a;color:#eee;cursor:pointer}
+button[aria-pressed=true],#aplicar{background:#bb99ff;color:#1a1a24}
+label{display:flex;gap:4px;align-items:center}
+input[type=range]{width:90px}
+#area{flex:1;overflow:auto;background:#14151b}
+canvas{display:block;cursor:crosshair;touch-action:none}
+#aviso{padding:6px 8px;color:#aaa}
+.cor{width:16px;height:16px;border-radius:4px;border:1px solid #fff;padding:0}
+</style></head><body>
+<header>
+  <span id="modos">
+    <button data-m="cor" aria-pressed="true">Pegar cor</button>
+    <button data-m="linha">Parede</button>
+    <button data-m="sala">Sala</button>
+    <button data-m="porta">Porta</button>
+    <button data-m="apagar">Apagar área</button>
+  </span>
+  <span id="cores"></span>
+  <label>Tolerância <input type="range" id="tol" min="5" max="150" value="50"></label>
+  <label>Ignorar traços finos <input type="range" id="fino" min="0" max="8" value="2"></label>
+  <button id="detectar">Detectar</button>
+  <button id="desfazer">Desfazer</button>
+  <label><input type="checkbox" id="ima" checked> Prender no grid</label>
+  <label>Zoom <input type="range" id="zoom" min="20" max="300" value="100"></label>
+  <button id="limpar">Remover da cena</button>
+  <button id="aplicar">Aplicar no S&amp;S</button>
+  <button id="fechar">Fechar</button>
+</header>
+<div id="aviso">Carregando o mapa...</div>
+<div id="area"><canvas id="tela"></canvas></div>
+<script type="module">
+import OBR, { buildCurve } from "https://cdn.jsdelivr.net/npm/@owlbear-rodeo/sdk@3.1.0/+esm";
+import { abrir } from "./grade.js";
+import { ler } from "./config.js";
+import { mascara, afinar, semPequenos, contornos, cortar, juntar } from "./paredes-core.js";
+
+const $ = (id) => document.getElementById(id);
+const ID = new URLSearchParams(location.search).get("id");
+const SMOKE = "com.battle-system.smoke/";
+const MARCA = "mapa-grid/parede";
+const tela = $("tela"), ctx = tela.getContext("2d");
+let item, cena, fundo, rgba, k = 1, segs = [], cores = [], passado = [], modo = "cor", inicio, ultimo, mouse;
+const aviso = (t) => ($("aviso").textContent = t);
+const AJUDA = {
+  cor: "Clique em cima de uma ou mais paredes e depois em Detectar. Sem cor escolhida, pega o que for escuro.",
+  linha: "Clique ponto a ponto. Esc ou botão direito encerra a parede.",
+  sala: "Arraste para criar as 4 paredes de uma sala.",
+  porta: "Arraste de um lado ao outro do vão. A parede embaixo é cortada.",
+  apagar: "Arraste um retângulo sobre o que quer apagar.",
+};
+
+// imagem (pixels registrados no Owlbear) <-> cena
+const escala = () => ({ x: (cena / item.grid.dpi) * item.scale.x, y: (cena / item.grid.dpi) * item.scale.y });
+function paraCena([x, y]) {
+  const e = escala(), a = (item.rotation * Math.PI) / 180;
+  const u = (x - item.grid.offset.x) * e.x, v = (y - item.grid.offset.y) * e.y;
+  return { x: item.position.x + u * Math.cos(a) - v * Math.sin(a), y: item.position.y + u * Math.sin(a) + v * Math.cos(a) };
+}
+function daCena(p) {
+  const e = escala(), a = (-item.rotation * Math.PI) / 180;
+  const u = p.x - item.position.x, v = p.y - item.position.y;
+  return [(u * Math.cos(a) - v * Math.sin(a)) / e.x + item.grid.offset.x, (u * Math.sin(a) + v * Math.cos(a)) / e.y + item.grid.offset.y];
+}
+// prende em meio quadrado do grid da cena
+function ponto(ev) {
+  const r = tela.getBoundingClientRect();
+  const p = [((ev.clientX - r.left) / r.width) * tela.width / k, ((ev.clientY - r.top) / r.height) * tela.height / k];
+  if (!$("ima").checked || modo === "cor" || modo === "apagar") return p;
+  const c = paraCena(p), m = cena / 2;
+  return daCena({ x: Math.round(c.x / m) * m, y: Math.round(c.y / m) * m });
+}
+
+function desenhar() {
+  ctx.drawImage(fundo, 0, 0);
+  ctx.lineWidth = Math.max(2, tela.width / 500);
+  const traco = ([ax, ay, bx, by], cor) => {
+    ctx.strokeStyle = cor; ctx.beginPath(); ctx.moveTo(ax * k, ay * k); ctx.lineTo(bx * k, by * k); ctx.stroke();
+  };
+  for (const s of segs) traco(s, s[4] === 2 ? "#ff8a3d" : "#00e5ff");
+  const a = inicio ?? ultimo;
+  if (!a || !mouse) return;
+  if (modo === "sala" || modo === "apagar") {
+    ctx.strokeStyle = modo === "sala" ? "#00e5ff" : "#ff4d4d";
+    ctx.strokeRect(a[0] * k, a[1] * k, (mouse[0] - a[0]) * k, (mouse[1] - a[1]) * k);
+  } else traco([...a, ...mouse], modo === "porta" ? "#ff8a3d" : "#00e5ff");
+}
+
+function mudar(novos) {
+  passado.push(segs);
+  if (passado.length > 40) passado.shift();
+  segs = novos;
+  desenhar();
+}
+const zoom = () => (tela.style.width = (tela.width * $("zoom").value) / 100 + "px");
+$("zoom").oninput = zoom;
+
+tela.onpointerdown = (ev) => {
+  if (ev.button !== 0) return;
+  const p = ponto(ev);
+  if (modo === "cor") {
+    const x = Math.min(tela.width - 1, Math.floor(p[0] * k)), y = Math.min(tela.height - 1, Math.floor(p[1] * k));
+    const c = [...rgba.slice((y * tela.width + x) * 4, (y * tela.width + x) * 4 + 3)];
+    cores.push(c);
+    const b = Object.assign(document.createElement("button"), { className: "cor", title: "Remover cor" });
+    b.style.background = `rgb(${c})`;
+    b.onclick = () => { cores.splice(cores.indexOf(c), 1); b.remove(); };
+    $("cores").append(b);
+  } else if (modo === "linha") {
+    if (ultimo) mudar([...segs, [...ultimo, ...p, 0]]);
+    ultimo = p;
+  } else {
+    inicio = p;
+    tela.setPointerCapture(ev.pointerId);
+  }
+};
+tela.onpointermove = (ev) => { if (!fundo) return; mouse = ponto(ev); if (inicio || ultimo) desenhar(); };
+tela.onpointerup = (ev) => {
+  if (!inicio) return;
+  const a = inicio, b = ponto(ev);
+  inicio = undefined;
+  if (Math.hypot(b[0] - a[0], b[1] - a[1]) * k < 4) return desenhar();
+  const x0 = Math.min(a[0], b[0]), y0 = Math.min(a[1], b[1]), x1 = Math.max(a[0], b[0]), y1 = Math.max(a[1], b[1]);
+  if (modo === "apagar") mudar(cortar(segs, x0, y0, x1, y1));
+  if (modo === "sala") mudar([...segs, [x0, y0, x1, y0, 0], [x1, y0, x1, y1, 0], [x1, y1, x0, y1, 0], [x0, y1, x0, y0, 0]]);
+  if (modo === "porta") {
+    // abre o vão: folga só para os lados, para pegar as duas faces da parede
+    const f = (item.grid.dpi / item.scale.x) * 0.3, deitada = x1 - x0 >= y1 - y0;
+    const fx = deitada ? 0 : f, fy = deitada ? f : 0;
+    mudar([...cortar(segs, x0 - fx, y0 - fy, x1 + fx, y1 + fy), [...a, ...b, 2]]);
+  }
+};
+const encerrar = () => { ultimo = undefined; desenhar(); };
+tela.oncontextmenu = (ev) => { ev.preventDefault(); encerrar(); };
+onkeydown = (ev) => ev.key === "Escape" && encerrar();
+for (const b of $("modos").children) b.onclick = () => {
+  modo = b.dataset.m;
+  inicio = ultimo = undefined;
+  for (const o of $("modos").children) o.setAttribute("aria-pressed", o === b);
+  aviso(AJUDA[modo]);
+  desenhar();
+};
+$("desfazer").onclick = () => { if (passado.length) segs = passado.pop(); encerrar(); };
+
+$("detectar").onclick = () => {
+  aviso("Detectando...");
+  setTimeout(() => {
+    const { width: w, height: h } = tela;
+    const quadrado = (item.grid.dpi / item.scale.x) * k;
+    let m = mascara(rgba, w, h, cores, Number($("tol").value));
+    m = semPequenos(afinar(m, w, h, Number($("fino").value)), w, h, quadrado * quadrado * 0.15);
+    const novos = contornos(m, w, h, 2).map(([a, b, c, d, t]) => [a / k, b / k, c / k, d / k, t]);
+    if (novos.length > 4000) return aviso("Muitos detalhes detectados. Escolha a cor das paredes, baixe a tolerância ou aumente \"Ignorar traços finos\".");
+    // redetectar troca só o que foi detectado; o que você desenhou fica
+    mudar([...segs.filter((s) => s[4] !== 1), ...novos]);
+    aviso(`${novos.length} trechos detectados. Apague o que sobrar, desenhe o que faltar e marque as portas.`);
+  }, 30);
+};
+
+const antigas = () => OBR.scene.items.getItems((i) => i.metadata[MARCA] === ID);
+async function remover() {
+  const a = await antigas();
+  if (a.length) await OBR.scene.items.deleteItems(a.map((i) => i.id));
+  return a.length;
+}
+$("limpar").onclick = async () => aviso(`${await remover()} paredes removidas da cena.`);
+
+$("aplicar").onclick = async () => {
+  $("aplicar").disabled = true;
+  try {
+    [item] = await OBR.scene.items.getItems([ID]); // o mapa pode ter sido movido
+    cena = await OBR.scene.grid.getDpi();
+    const novas = juntar(segs).map(({ porta, pts }) => buildCurve()
+      .points(pts.map(paraCena)).tension(0).closed(false)
+      .fillOpacity(0).strokeColor(porta ? "#ff8a3d" : "#000000").strokeWidth(Math.max(2, cena / 30))
+      .layer("POINTER").visible(false).locked(true).name(porta ? "Porta" : "Parede")
+      .metadata({
+        [MARCA]: ID, [SMOKE + "isVisionLine"]: true, [SMOKE + "blocking"]: true,
+        [SMOKE + "doubleSided"]: true, ...(porta ? { [SMOKE + "isDoor"]: true } : {}),
+      })
+      .build());
+    await remover();
+    for (let i = 0; i < novas.length; i += 50) await OBR.scene.items.addItems(novas.slice(i, i + 50));
+    try { localStorage.setItem("paredes:" + item.image.url, JSON.stringify(segs)); } catch {}
+    aviso(`${novas.length} paredes aplicadas.`);
+  } catch (e) {
+    console.error(e);
+    aviso("Não consegui aplicar as paredes: " + (e?.error?.message ?? e?.message ?? "erro desconhecido"));
+  }
+  $("aplicar").disabled = false;
+};
+
+OBR.onReady(async () => {
+  $("fechar").onclick = () => OBR.modal.close("mapa-grid/paredes");
+  try {
+    [item] = await OBR.scene.items.getItems([ID]);
+    cena = await OBR.scene.grid.getDpi();
+    let img;
+    try { img = await abrir(item.image.url); }
+    catch { img = await abrir(`https://res.cloudinary.com/${ler().nuvem}/image/fetch/f_auto/${encodeURIComponent(item.image.url)}`); }
+    k = Math.min(1, 1600 / Math.max(item.image.width, item.image.height));
+    fundo = Object.assign(document.createElement("canvas"), { width: Math.round(item.image.width * k), height: Math.round(item.image.height * k) });
+    const f = fundo.getContext("2d", { willReadFrequently: true });
+    f.drawImage(img, 0, 0, fundo.width, fundo.height);
+    rgba = f.getImageData(0, 0, fundo.width, fundo.height).data;
+    tela.width = fundo.width; tela.height = fundo.height;
+    $("zoom").value = Math.max(20, Math.min(100, Math.floor(($("area").clientWidth / tela.width) * 100)));
+    zoom();
+    try { segs = JSON.parse(localStorage.getItem("paredes:" + item.image.url)) ?? []; } catch {}
+    desenhar();
+    aviso(AJUDA.cor);
+  } catch (e) {
+    console.error(e);
+    aviso("Não consegui abrir a imagem deste mapa.");
+  }
+});
+</script></body></html>
