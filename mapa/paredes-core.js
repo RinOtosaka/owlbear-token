@@ -1,4 +1,4 @@
-// Detecção e edição de paredes. Segmento = [x1, y1, x2, y2, tipo]  (0 manual, 1 detectado, 2 porta)
+// Detecção e edição de paredes. Segmento = [x1, y1, x2, y2, tipo]  (0 manual, 1 detectado, 2 porta, 3 clicado)
 
 // marca os pixels parecidos com alguma das cores; sem cores, os pixels escuros
 export function mascara(rgba, w, h, cores, tol) {
@@ -30,24 +30,77 @@ function janela(m, w, h, r, todos) {
 // tira traços finos (linhas do grid, textos)
 export const afinar = (m, w, h, r) => (r ? janela(janela(m, w, h, r, true), w, h, r, false) : m);
 
-export function semPequenos(m, w, h, min) {
-  const o = m.slice(), visto = new Uint8Array(m.length);
-  for (let i = 0; i < m.length; i++) {
-    if (!o[i] || visto[i]) continue;
-    const pilha = [i], grupo = [];
-    visto[i] = 1;
-    while (pilha.length) {
-      const p = pilha.pop(), x = p % w;
-      grupo.push(p);
-      for (const q of [x ? p - 1 : -1, x < w - 1 ? p + 1 : -1, p - w, p + w])
-        if (q >= 0 && q < m.length && m[q] && !visto[q]) { visto[q] = 1; pilha.push(q); }
-    }
-    if (grupo.length < min) for (const p of grupo) o[p] = 0;
+// fecha falhas da textura
+export const fechar = (m, w, h, r) => (r ? janela(janela(m, w, h, r, false), w, h, r, true) : m);
+
+// suaviza a textura antes de comparar cores
+export function borrar(rgba, w, h, r = 1) {
+  const o = new Uint8ClampedArray(rgba.length);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    let R = 0, G = 0, B = 0, n = 0;
+    for (let j = Math.max(0, y - r); j <= Math.min(h - 1, y + r); j++)
+      for (let i = Math.max(0, x - r); i <= Math.min(w - 1, x + r); i++) {
+        const p = (j * w + i) * 4;
+        R += rgba[p]; G += rgba[p + 1]; B += rgba[p + 2]; n++;
+      }
+    o.set([R / n, G / n, B / n, rgba[(y * w + x) * 4 + 3]], (y * w + x) * 4);
   }
   return o;
 }
 
-function simplificar(p, eps) {
+// cores em volta do ponto clicado
+export function amostras(rgba, w, h, x, y, r = 4) {
+  const cores = [];
+  for (let j = -r; j <= r; j += r) for (let i = -r; i <= r; i += r) {
+    const p = (Math.min(h - 1, Math.max(0, y + j)) * w + Math.min(w - 1, Math.max(0, x + i))) * 4;
+    const c = [rgba[p], rgba[p + 1], rgba[p + 2]];
+    // só o que se parece com o ponto clicado (ignora o chão ao lado de paredes finas)
+    const q = (y * w + x) * 4;
+    if (Math.hypot(c[0] - rgba[q], c[1] - rgba[q + 1], c[2] - rgba[q + 2]) < 45) cores.push(c);
+  }
+  return cores;
+}
+
+// só a mancha ligada ao ponto clicado
+export function regiao(m, w, x, y) {
+  const o = new Uint8Array(m.length), pilha = [y * w + x];
+  while (pilha.length) {
+    const p = pilha.pop();
+    if (p < 0 || p >= m.length || !m[p] || o[p]) continue;
+    o[p] = 1;
+    if (p % w) pilha.push(p - 1);
+    if (p % w < w - 1) pilha.push(p + 1);
+    pilha.push(p - w, p + w);
+  }
+  return o;
+}
+
+// objetos são manchas pequenas, ou compactas (mesa, pedra, poço); paredes são compridas ou vazadas
+export function semObjetos(m, w, h, min) {
+  const o = m.slice(), visto = new Uint8Array(m.length);
+  for (let i = 0; i < m.length; i++) {
+    if (!o[i] || visto[i]) continue;
+    const pilha = [i], grupo = [];
+    let x0 = w, x1 = 0, y0 = h, y1 = 0;
+    visto[i] = 1;
+    while (pilha.length) {
+      const p = pilha.pop(), x = p % w, y = (p - x) / w;
+      grupo.push(p);
+      x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
+      // inclui diagonais, para paredes curvas finas não se partirem
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+        const nx = x + dx, ny = y + dy, q = ny * w + nx;
+        if (nx >= 0 && ny >= 0 && nx < w && ny < h && m[q] && !visto[q]) { visto[q] = 1; pilha.push(q); }
+      }
+    }
+    const lado = Math.max(x1 - x0, y1 - y0) + 1;
+    const cheio = grupo.length / ((x1 - x0 + 1) * (y1 - y0 + 1));
+    if (lado < min || (cheio > 0.55 && lado < min * 2)) for (const p of grupo) o[p] = 0;
+  }
+  return o;
+}
+
+export function simplificar(p, eps) {
   if (p.length < 3) return p;
   const [ax, ay] = p[0], [bx, by] = p[p.length - 1], dx = bx - ax, dy = by - ay, n = Math.hypot(dx, dy);
   let longe = 0, onde = 0;
