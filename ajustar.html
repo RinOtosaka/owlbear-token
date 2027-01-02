@@ -1,23 +1,102 @@
-<!doctype html><html lang="pt-BR"><meta charset="utf-8"><style>:root{color-scheme:dark}body{margin:0;padding:16px;font:14px system-ui,sans-serif;color:#eee;background:#222431}label{display:flex;justify-content:space-between;margin-bottom:12px;gap:8px}input[type=number]{width:90px}p{font-size:12px;color:#aaa}button{padding:6px 14px}</style><body>
-<label>Quadrados na largura <input type="number" id="col" min="1" step="any"></label>
-<label>Quadrados na altura <input type="number" id="lin" min="1" step="any" placeholder="automático"></label>
-<p>Deixe a altura vazia para manter a proporção da imagem.</p>
-<button id="ok">Ajustar mapa</button> <button id="nao">Cancelar</button>
+<!doctype html>
+<html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+:root{color-scheme:dark}
+body{margin:0;padding:16px;font:14px system-ui,sans-serif;color:#eee;background:#222431}
+#area{position:relative;width:280px;height:280px;margin:0 auto 12px;overflow:hidden;background:#14151b;cursor:grab;touch-action:none;user-select:none}
+#area img{position:absolute;max-width:none;pointer-events:none}
+/* círculo do recorte: o que fica fora dele escurece */
+#area::after{content:"";position:absolute;inset:0;border-radius:50%;box-shadow:0 0 0 200px #0009;outline:2px solid #bb99ff;outline-offset:-2px;pointer-events:none}
+label{display:flex;align-items:center;gap:8px;margin-bottom:12px}
+input{flex:1}
+button{font:inherit;padding:6px 14px}
+p{font-size:12px;color:#aaa}
+</style>
+<body>
+<div id="area"><img id="img" alt=""></div>
+<label>Zoom <input type="range" id="zoom" min="1" max="6" step="0.01" value="1"></label>
+<button id="ok" disabled>Aplicar</button> <button id="nao">Cancelar</button>
+<p id="msg">Arraste a imagem para escolher o que aparece no token.</p>
 <script type="module">
 import OBR from "https://cdn.jsdelivr.net/npm/@owlbear-rodeo/sdk@3.1.0/+esm";
-import { aplicar, doNome } from "./mapa.js";
+import { aplicar, CHAVE } from "./token.js";
+import { ler } from "./config.js";
+
 const id = new URLSearchParams(location.search).get("id");
 const $ = (s) => document.getElementById(s);
-const fechar = () => OBR.modal.close("mapa-grid/manual");
+const fechar = () => OBR.modal.close("token-auto/ajustar");
+const LADO = 280;
+
 OBR.onReady(async () => {
-  const [item] = await OBR.scene.items.getItems([id]);
-  $("col").value = doNome(item)?.col ?? +((item.image.width / item.grid.dpi) * item.scale.x).toFixed(2);
   $("nao").onclick = fechar;
+  const [item] = await OBR.scene.items.getItems([id]);
+  if (!item) return fechar();
+
+  // num token já criado, o enquadramento é sempre sobre a imagem original
+  const { url, width: W, height: H } = item.metadata[CHAVE]?.image ?? item.image;
+  const menor = Math.min(W, H);
+  const foco = item.metadata[CHAVE]?.foco;
+
+  // lado = tamanho do quadrado recortado, em pixels da imagem; cx, cy = centro dele
+  let lado = foco ? foco.w * W : menor;
+  let cx = foco ? (foco.x + foco.w / 2) * W : W / 2;
+  let cy = foco ? (foco.y + foco.h / 2) * H : ler().corte === "top" ? lado / 2 : H / 2;
+
+  const limitar = (v, min, max) => Math.min(Math.max(v, min), max);
+  function desenhar() {
+    cx = limitar(cx, lado / 2, W - lado / 2);
+    cy = limitar(cy, lado / 2, H - lado / 2);
+    const k = LADO / lado;
+    Object.assign($("img").style, {
+      width: W * k + "px",
+      height: H * k + "px",
+      left: -(cx - lado / 2) * k + "px",
+      top: -(cy - lado / 2) * k + "px",
+    });
+  }
+
+  $("img").onerror = () => { $("msg").textContent = "Não consegui carregar a imagem."; };
+  $("img").onload = () => { $("ok").disabled = false; };
+  $("img").src = url;
+  $("zoom").value = menor / lado;
+  desenhar();
+
+  const zoom = (z) => {
+    $("zoom").value = z; // o controle já limita entre 1 e 6
+    lado = menor / Number($("zoom").value);
+    desenhar();
+  };
+  $("zoom").oninput = () => zoom($("zoom").value);
+  $("area").addEventListener("wheel", (e) => {
+    e.preventDefault();
+    zoom(Number($("zoom").value) * (e.deltaY < 0 ? 1.1 : 1 / 1.1));
+  }, { passive: false });
+
+  let antes;
+  $("area").onpointerdown = (e) => {
+    antes = e;
+    $("area").setPointerCapture(e.pointerId);
+  };
+  $("area").onpointermove = (e) => {
+    if (!antes) return;
+    cx -= (e.clientX - antes.clientX) * (lado / LADO);
+    cy -= (e.clientY - antes.clientY) * (lado / LADO);
+    antes = e;
+    desenhar();
+  };
+  $("area").onpointerup = $("area").onpointercancel = () => { antes = undefined; };
+
   $("ok").onclick = async () => {
-    const col = Number($("col").value), lin = Number($("lin").value);
-    if (!(col > 0)) return $("col").focus();
-    await aplicar(id, { dpi: item.image.width / col, lin: lin > 0 ? lin : undefined });
-    fechar();
+    $("ok").disabled = true;
+    const area = { x: (cx - lado / 2) / W, y: (cy - lado / 2) / H, w: lado / W, h: lado / H };
+    try {
+      await OBR.scene.items.updateItems([id], (ds) => ds.forEach((d) => aplicar(d, area)));
+      await fechar();
+    } catch {
+      $("ok").disabled = false;
+      $("msg").textContent = "Sem permissão para alterar este token.";
+    }
   };
 });
-</script></body></html>
+</script>
+</body></html>
